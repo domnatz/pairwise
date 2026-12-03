@@ -1,0 +1,11 @@
+FROM ghcr.io/astral-sh/uv:0.11 AS uv
+FROM python:3.13-slim AS runtime
+COPY --from=uv /uv /usr/local/bin/uv
+WORKDIR /app
+ENV PATH="/app/.venv/bin:$PATH" UV_LINK_MODE=copy PYTHONUNBUFFERED=1
+COPY apps/api/pyproject.toml apps/api/uv.lock ./
+RUN uv sync --locked --no-install-project
+COPY apps/api/ ./
+RUN uv sync --locked && useradd --system --uid 10001 pairwise && mkdir -p /data/pairwise && chown -R pairwise /app /data/pairwise
+ENV PYTHONDONTWRITEBYTECODE=1
+USER pairwise

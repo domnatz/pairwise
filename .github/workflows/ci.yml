@@ -1,0 +1,50 @@
+name: ci
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      PAIRWISE_DEMO: "true"
+      PAIRWISE_SECURE_COOKIE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: install web dependencies
+        working-directory: apps/web
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.25.0 --activate
+          pnpm install --frozen-lockfile
+      - name: check web
+        working-directory: apps/web
+        run: |
+          pnpm lint
+          pnpm format
+          pnpm types
+          pnpm test:unit
+          pnpm exec playwright install --with-deps chromium
+      - name: start the stack
+        run: docker compose up --build -d --wait
+      - name: check api and migrations
+        run: |
+          docker compose exec -T api ruff check src tests migrations
+          docker compose exec -T api ruff format --check src tests migrations
+          docker compose exec -T api mypy src
+          docker compose exec -T api alembic check
+          docker compose exec -T api pytest -q
+          docker compose exec -T api python -m pairwise.main | diff - apps/api/openapi.json
+      - name: run browser acceptance tests
+        run: |
+          pnpm --dir apps/web test:e2e --workers=1
+      - name: show stack status on failure
+        if: failure()
+        run: docker compose ps -a
+      - name: stop the stack
+        if: always()
+        run: docker compose down

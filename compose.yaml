@@ -1,0 +1,88 @@
+name: pairwise
+x-api: &api
+  build:
+    context: .
+    dockerfile: apps/api/dockerfile
+  environment:
+    PAIRWISE_DATABASE_URL: postgresql+psycopg://pairwise:${PAIRWISE_POSTGRES_PASSWORD:-pairwise-local}@postgres/pairwise
+    PAIRWISE_REDIS_URL: redis://redis:6379/0
+    PAIRWISE_STORAGE: /data/pairwise
+    PAIRWISE_SECURE_COOKIE: ${PAIRWISE_SECURE_COOKIE:-false}
+    PAIRWISE_DEMO: ${PAIRWISE_DEMO:-false}
+    PAIRWISE_PUBLIC_ORIGIN: ${PAIRWISE_PUBLIC_ORIGIN:-}
+    PAIRWISE_RETENTION_DAYS: ${PAIRWISE_RETENTION_DAYS:-30}
+    PAIRWISE_UPLOAD_BYTES: ${PAIRWISE_UPLOAD_BYTES:-20971520}
+    PAIRWISE_UPLOAD_ROWS: ${PAIRWISE_UPLOAD_ROWS:-100000}
+  volumes:
+    - uploads:/data/pairwise
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pairwise
+      POSTGRES_PASSWORD: ${PAIRWISE_POSTGRES_PASSWORD:-pairwise-local}
+      POSTGRES_DB: pairwise
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pairwise -d pairwise"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *api
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    <<: *api
+    command: ["uvicorn", "pairwise.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
+  worker:
+    <<: *api
+    command: ["celery", "-A", "pairwise.jobs.tasks", "worker", "--concurrency=1", "--loglevel=INFO", "--beat"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/dockerfile
+    ports:
+      - "127.0.0.1:${PAIRWISE_WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => { if (!r.ok) process.exit(1) }, () => process.exit(1))"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres:
+  redis:
+  uploads:
