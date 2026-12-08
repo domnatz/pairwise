@@ -16,6 +16,6 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends redis-server tini util-linux \
     && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0555 deploy/northflank/start-backend.sh /usr/local/bin/start-backend
-ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/usr/local/bin/start-backend"]
+ENTRYPOINT ["/usr/bin/tini", "-s", "-g", "--", "/usr/local/bin/start-backend"]
 
 FROM runtime AS api

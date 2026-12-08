@@ -15,8 +15,10 @@ if ! mountpoint -q "$data_dir"; then
     exit 1
 fi
 group_id="$(id -g pairwise)"
-install -d -m 0700 -o pairwise -g "$group_id" "$PAIRWISE_STORAGE" "$data_dir/redis"
-run_as_pairwise=(setpriv --reuid=pairwise --regid="$group_id" --init-groups)
+app_home=/home/pairwise
+install -d -m 0700 -o pairwise -g "$group_id" "$app_home" "$PAIRWISE_STORAGE" "$data_dir/redis"
+# libpq uses HOME to look for optional PostgreSQL client certificates.
+run_as_pairwise=(setpriv --reuid=pairwise --regid="$group_id" --init-groups env "HOME=$app_home")
 
 # Apply migrations before starting the API and worker on the single backend replica.
 "${run_as_pairwise[@]}" alembic upgrade head
