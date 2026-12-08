@@ -21,7 +21,11 @@ router = APIRouter(prefix="/v1", tags=["session"])
 DB = Annotated[Session, Depends(get_db)]
 COOKIE = "pairwise_session"
 hasher = PasswordHasher()
-dummy_hash = hasher.hash("missing-user")
+# Match the password verification cost for unknown users without hashing at startup.
+dummy_hash = (
+    "$argon2id$v=19$m=65536,t=3,p=4$ZxnrRqfY1IQhPlyHwhorzQ"
+    "$f8PUGhef7KV55PV0pXICiycrSHc/cIzwVp8yUknGQgI"
+)
 redis = Redis.from_url(settings.redis_url, socket_timeout=3)
 
 
